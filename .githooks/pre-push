@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Refuses a push whose changed *.sh files fail ci/lint.sh, the lint CI runs again as the authority.
+# Switched on in every clone by the global hook dispatcher in dotfiles (.config/git/hooks). Reads
+# git's pre-push lines on stdin: changed means the pushed commit against the remote's value of the
+# branch, or against the merge base with origin/main for a new branch (no base: every file, as CI
+# does). The lint reads the working tree, so a push of a commit other than HEAD lints nothing.
+# PREPUSH_ALL=1 lints every file.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+# A hook runs with git's repository variables set; the lint's own git calls would inherit them.
+# shellcheck disable=SC2046 # one variable name per word
+unset $(git rev-parse --local-env-vars)
+command -v shellcheck >/dev/null || { echo "pre-push: no shellcheck here, CI runs the lint" >&2; exit 0; }
+[ "${PREPUSH_ALL:-0}" = 1 ] && exec ci/lint.sh
+zero=0000000000000000000000000000000000000000
+head=$(git rev-parse HEAD)
+changed=""
+while read -r _lref lsha _rref rsha; do
+    [ "$lsha" = "$zero" ] && continue
+    if [ "$lsha" != "$head" ]; then
+        echo "pre-push: not pushing HEAD, so the lint (which reads this tree) does not run; CI runs it" >&2
+        continue
+    fi
+    if [ "$rsha" != "$zero" ] && git cat-file -e "$rsha^{commit}" 2>/dev/null; then
+        base=$rsha
+    else
+        base=$(git merge-base "$lsha" origin/main 2>/dev/null) || exec ci/lint.sh
+    fi
+    changed+=$(git diff --name-only --diff-filter=d "$base" "$lsha" -- '*.sh')$'\n'
+done
+files=()
+while IFS= read -r f; do
+    [ -n "$f" ] && [ -f "$f" ] && files+=("$f")
+done < <(printf '%s' "$changed" | sort -u)
+[ "${#files[@]}" -gt 0 ] || exit 0
+exec ci/lint.sh "${files[@]}"

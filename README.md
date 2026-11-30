@@ -181,6 +181,8 @@ adb kill-server && adb start-server
 2. Create profiles for new manufacturers
 3. Add useful settings to the library
 
+Lint: `ci/lint.sh` (bash -n and shellcheck at error severity). CI runs it on every tracked `*.sh`, and `.githooks/pre-push` runs it on the files a push changes, per dotfiles `~/.local/src/docs/ci.md` speed lever 3. `PREPUSH_ALL=1 git push` lints every file.
+
 ## License
 
 MIT - Use freely for personal provisioning.

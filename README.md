@@ -116,6 +116,8 @@ Place APK files in the `apks/` directory. Trusted sources:
 wget -P apks/ "https://apkmirror.com/wp-content/uploads/...firefox.apk"
 ```
 
+Our own builds (the Markor fork, barrage, playground) reach a phone through Obtainium, not `apks/`: see [docs/obtainium.md](docs/obtainium.md).
+
 ## Debloating
 
 ### Option 1: Universal Android Debloater (Recommended)

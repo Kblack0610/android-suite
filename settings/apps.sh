@@ -88,9 +88,17 @@ print_smb_instructions() {
 # Called from Phase 4 (04_apply_settings.sh)
 configure_material_files_smb() {
     # Check if Material Files is installed
-    if ! is_dry_run && ! is_package_installed "$MATERIAL_FILES_PKG"; then
-        log_info "Material Files not installed — skipping SMB configuration"
-        return 0
+    if ! is_dry_run; then
+        local rc=0
+        is_package_installed "$MATERIAL_FILES_PKG" || rc=$?
+        if [[ $rc -eq 2 ]]; then
+            log_error "Device did not answer: stopping before the Material Files SMB configuration"
+            return 1
+        fi
+        if [[ $rc -ne 0 ]]; then
+            log_info "Material Files not installed — skipping SMB configuration"
+            return 0
+        fi
     fi
 
     # Load NAS config

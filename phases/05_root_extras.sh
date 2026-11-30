@@ -46,9 +46,14 @@ check_root() {
 check_swift_backup() {
     local package="org.swiftapps.swiftbackup"
 
-    if is_package_installed "$package"; then
+    local rc=0
+    is_package_installed "$package" || rc=$?
+    if [[ $rc -eq 0 ]]; then
         log_success "Swift Backup is installed"
         return 0
+    elif [[ $rc -eq 2 ]]; then
+        log_error "Cannot tell whether Swift Backup is installed: the device did not answer"
+        return 1
     else
         log_warning "Swift Backup not installed"
         log_info "Install from Play Store: Swift Backup"

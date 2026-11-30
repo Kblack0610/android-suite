@@ -88,15 +88,23 @@ get_vendor_name() {
     esac
 }
 
-# Debloat using package list; returns 1 when any package failed to uninstall.
+# Debloat using package list. Returns 2 when pm refused a package, after the rest were tried, and 1
+# when adb cannot read the device: before the loop, or after a failed uninstall that was a dropped device.
 debloat_packages() {
     local packages=("$@")
     local total=${#packages[@]}
     local removed=0
     local skipped=0
     local failed=0
+    local installed=""
 
     log_info "Processing $total packages..."
+
+    # Listed once: a per-package adb call that failed would count as "not installed" and skip.
+    if ! is_dry_run && ! installed=$(list_installed_packages); then
+        log_error "Cannot read the installed packages; nothing was removed"
+        return 1
+    fi
 
     for package in "${packages[@]}"; do
         if is_dry_run; then
@@ -105,7 +113,7 @@ debloat_packages() {
             continue
         fi
 
-        if ! is_package_installed "$package"; then
+        if ! grep -qxF -- "$package" <<< "$installed"; then
             log_debug "Not installed, skipping: $package"
             ((++skipped)) || true
             continue
@@ -125,7 +133,13 @@ debloat_packages() {
     log_info "Removed: $removed"
     log_info "Skipped (not installed): $skipped"
     log_info "Failed: $failed"
-    [[ $failed -eq 0 ]]
+    [[ $failed -eq 0 ]] && return 0
+    # pm refusing a package leaves the device readable; a dropped device does not.
+    if ! list_installed_packages >/dev/null; then
+        log_error "The device stopped answering during debloat"
+        return 1
+    fi
+    return 2
 }
 
 # Check for UAD export file
@@ -255,12 +269,15 @@ phase_debloat() {
     fi
 
     # Step 6: Debloat. A package pm refused returns 2, after the rest were tried, so a caller
-    # can go on past it and still stop on any other failure (1).
-    if ! debloat_packages "${all_packages[@]}"; then
+    # can go on past it and still stop on any other failure (1), an adb error included.
+    local rc=0
+    debloat_packages "${all_packages[@]}" || rc=$?
+    if [[ $rc -eq 2 ]]; then
         log_section "Debloat Finished With Failures"
         log_warning "Some packages failed to uninstall (see the Debloat Summary)"
         return 2
     fi
+    [[ $rc -eq 0 ]] || return "$rc"
 
     log_section "Debloat Complete"
     return 0

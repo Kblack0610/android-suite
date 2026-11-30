@@ -64,7 +64,10 @@ grant_kiosk_mic() {
         return 0
     fi
 
-    if ! is_package_installed "$pkg"; then
+    local rc=0
+    is_package_installed "$pkg" || rc=$?
+    [[ $rc -eq 2 ]] && return 1
+    if [[ $rc -ne 0 ]]; then
         log_warning "Kiosk app '$pkg' not installed — skipping mic grant + battery whitelist"
         log_info "  Install FreeKiosk, then re-run: provision.sh config --device <m11|m9>"
         return 0

@@ -265,10 +265,28 @@ uninstall_package() {
     pm_succeeded "$out"
 }
 
-# Check if package is installed
+# Print the installed package names, one a line. Returns 1, with the error logged, when adb fails
+# (a dropped or unauthorized device) or pm lists nothing, which a running Android never does.
+list_installed_packages() {
+    local out
+    if ! out=$(adb_cmd shell pm list packages 2>&1); then
+        log_error "pm list packages failed: ${out:-no output}"
+        return 1
+    fi
+    out=$(printf '%s\n' "$out" | tr -d '\r' | sed -n 's/^package://p')
+    if [[ -z "$out" ]]; then
+        log_error "pm list packages returned no packages"
+        return 1
+    fi
+    printf '%s\n' "$out"
+}
+
+# Returns 0 when the package is installed, 1 when it is not, 2 when the package list could not be
+# read (logged), so a caller never reads an adb error as "not installed".
 is_package_installed() {
-    local package="$1"
-    adb_cmd shell pm list packages 2>/dev/null | grep -q "^package:${package}$"
+    local package="$1" packages
+    packages=$(list_installed_packages) || return 2
+    grep -qxF -- "$package" <<< "$packages"
 }
 
 # Install an APK
@@ -562,7 +580,7 @@ enable_persistent_wireless_adb() {
 export -f log_info log_error log_warning log_section log_success log_debug
 export -f check_adb check_device wait_for_device get_device_serial adb_cmd
 export -f setting_put setting_get
-export -f pm_succeeded uninstall_package is_package_installed install_apk
+export -f pm_succeeded uninstall_package list_installed_packages is_package_installed install_apk
 export -f load_profile is_dry_run confirm
 export -f get_device_ip enable_wireless_adb enable_persistent_wireless_adb
 export -f adb_connect adb_pair

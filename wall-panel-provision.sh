@@ -46,6 +46,14 @@ done
 [ -f "$FK_APK" ] || die "FreeKiosk APK missing at $FK_APK (curl the release from github.com/RushB-fr/freekiosk)"
 command -v adb >/dev/null || die "adb not found"
 
+# FreeKiosk's REST key is SET-ONCE (no ADB intent or endpoint changes it later), so every
+# panel gets the one shared key held in rbw; a lost key would lock out /api/js and /api/url.
+REST_KEY_FOLDER="wall-tablets" REST_KEY_ENTRY="freekiosk-rest-key"
+REST_KEY_REF="rbw $REST_KEY_FOLDER/$REST_KEY_ENTRY"
+command -v rbw >/dev/null || die "rbw not found: the REST key comes from $REST_KEY_REF"
+REST_KEY="$(rbw get --folder "$REST_KEY_FOLDER" "$REST_KEY_ENTRY" </dev/null 2>/dev/null | head -n 1)" || true
+[ -n "$REST_KEY" ] || die "no REST key from $REST_KEY_REF (rbw locked, or the entry is missing); run 'rbw unlock' and retry"
+
 A() { if [ "$DRY" = 1 ]; then echo "  adb -s $SERIAL $*"; else adb -s "$SERIAL" "$@"; fi; }
 step() { echo; echo "==> $*"; }
 
@@ -53,20 +61,6 @@ MODEL="$(adb -s "$SERIAL" shell getprop ro.product.model 2>/dev/null | tr -d '\r
 OWNER="$(adb -s "$SERIAL" shell dpm list-owners 2>/dev/null | tr -d '\r' | grep -c hmdm || true)"
 echo "==> Wall-panel provision: $NAME  ($MODEL, serial $SERIAL, profile $DEVICE)"
 [ "$OWNER" -ge 1 ] 2>/dev/null || echo "    WARNING: Headwind device-owner not detected - enroll via QR first (see --help)."
-
-REST_KEY="$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | head -c 24)"
-# Persist the REST key: FreeKiosk's key is SET-ONCE (it can't be changed via ADB
-# intent after initial setup, and there's no endpoint to reset it), so a lost key
-# permanently locks you out of the /api/js + /api/url control channel on :8080.
-# Recovery path = this file. (Learned the hard way 2026-07-16.)
-KEY_DIR="$HOME/.config/wall-tablets"; KEY_FILE="$KEY_DIR/${NAME}.rest-key"
-if [ "$DRY" != 1 ]; then
-  mkdir -p "$KEY_DIR"; chmod 700 "$KEY_DIR"
-  { printf 'name=%s\nserial=%s\nmodel=%s\npin=%s\nrest_key=%s\nport=8080\n' \
-      "$NAME" "$SERIAL" "$MODEL" "$PIN" "$REST_KEY"; } > "$KEY_FILE"
-  chmod 600 "$KEY_FILE"
-  echo "    REST key + PIN saved to $KEY_FILE (mode 600)"
-fi
 
 step "1/7 Debloat (aggressive)"
 # Exit 2 is a package pm refused: the panel still gets the rest, and this run exits 2 at the end.
@@ -105,8 +99,8 @@ fi
 cat <<EOF
 
 ==> Scripted provisioning done for '$NAME' ($MODEL).
-    REST key: $REST_KEY  (also saved: ${KEY_FILE:-<dry-run>})
-    Control channel: curl -H "X-Api-Key: \$REST_KEY" http://<ip>:8080/api/status
+    REST key: from $REST_KEY_REF
+    Control channel: curl -H "X-Api-Key: \$(rbw get --folder $REST_KEY_FOLDER $REST_KEY_ENTRY)" http://<ip>:8080/api/status
                      POST /api/js {"code":"..."} + /api/url {"url":"..."} (PIN=$PIN)
 
 Finish ON THE TABLET (not ADB-scriptable):
